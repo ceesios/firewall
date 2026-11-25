@@ -1,50 +1,81 @@
 ---
 - name: IPTables | remove ufw packages
-  package:
+  ansible.builtin.package:
     name: ufw
     state: absent
+  become: true
   register: ufw_uninstall
   retries: 5
   until: ufw_uninstall is success
   tags: install
 
 - name: IPTables | remove ufw configuration
-  file:
+  ansible.builtin.file:
     path: /etc/ufw
     state: absent
+  become: true
   tags: install
 
 - name: IPTables | install packages
-  package:
+  ansible.builtin.package:
     name:
       - iptables
       - iptables-services
     state: present
+  become: true
   register: iptables_install
   retries: 5
   until: iptables_install is success
   tags: install
 
+- name: IPTables | gather service facts
+  ansible.builtin.service_facts:
+  become: true
+
+# firewalld and iptables.service/ip6tables.service conflict; firewalld must be gone first
+- name: IPTables | stop, disable and mask firewalld
+  ansible.builtin.systemd:
+    name: firewalld
+    state: stopped
+    enabled: false
+    masked: true
+  become: true
+  when: "'firewalld.service' in ansible_facts.services"
+
 - name: IPTables | create validate scripts
-  copy:
-    src: "iptables-validate"
-    dest: "/usr/local/bin/iptables-validate"
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
     mode: 0755
+  become: true
+  with_items:
+    - iptables-validate
+    - ip6tables-validate
 
 - name: IPTables | create rsyslog config
-  copy:
+  ansible.builtin.copy:
     src: "rsyslog_iptables.conf"
     dest: "/etc/rsyslog.d/21-iptables.conf"
     mode: 0644
+  become: true
+  notify: restart rsyslog
+
+- name: IPTables | create rsyslog config v6
+  ansible.builtin.copy:
+    src: "rsyslog_iptablesv6.conf"
+    dest: "/etc/rsyslog.d/22-iptables-v6.conf"
+    mode: 0644
+  become: true
   notify: restart rsyslog
 
 - name: IPTables | set iptables.v4 template
-  template:
+  ansible.builtin.template:
     src: rules.v4.j2
     dest: /etc/sysconfig/iptables
     validate: /usr/local/bin/iptables-validate %s
     mode: 0644
     backup: yes
+  become: true
   tags: config
   register: iptables_v4_template
   notify:
@@ -54,13 +85,15 @@
 - name: IPTables | check running ipv4 config when not changed
   block:
     - name: IPTables | get running config
-      shell: iptables-save | grep "^-A "
+      ansible.builtin.shell: iptables-save | grep "^-A " || true
+      become: true
       register: iptables_running_config
       changed_when: false
       check_mode: no
 
     - name: IPTables | get saved config
-      shell: cat /etc/sysconfig/iptables | grep "^-A "
+      ansible.builtin.shell: cat /etc/sysconfig/iptables | grep "^-A " || true
+      become: true
       register: iptables_saved_config
       changed_when: false
       check_mode: no
@@ -72,26 +105,57 @@
         msg: "{{ iptables_saved_config.stdout | flatten }}"
 
     - name: IPTables | compare running and saved config and reload when needed
-      shell: /sbin/iptables-restore < /etc/sysconfig/iptables
+      ansible.builtin.shell: /sbin/iptables-restore < /etc/sysconfig/iptables
+      become: true
       when: iptables_running_config.stdout | flatten != iptables_saved_config.stdout | flatten
       notify: restart fail2ban
   when: not iptables_v4_template.changed
 
-# - name: IPTables | set iptables.v6 template
-#   template:
-#     src: rules.v6.j2
-#     dest: /etc/iptables/rules.v6
-#     mode: 0644
-#     backup: yes
-#     validate: /usr/local/bin/iptables-validate %s
-#   tags: config
-#   notify:
-#     - reload ip6tables
+- name: IP6Tables | set ip6tables template
+  ansible.builtin.template:
+    src: rules.v6.j2
+    dest: /etc/sysconfig/ip6tables
+    validate: /usr/local/bin/ip6tables-validate %s
+    mode: 0644
+    backup: yes
+  become: true
+  tags: config
+  register: iptables_v6_template
+  notify:
+    - restart ip6tables service
+    - restart fail2ban
+
+- name: IP6Tables | check running ipv6 config when not changed
+  block:
+    - name: IP6Tables | get running config
+      ansible.builtin.shell: ip6tables-save -t filter | grep "^-A " || true
+      become: true
+      register: ip6tables_running_config
+      changed_when: false
+      check_mode: no
+
+    - name: IP6Tables | get saved config
+      ansible.builtin.shell: cat /etc/sysconfig/ip6tables | grep "^-A " || true
+      become: true
+      register: ip6tables_saved_config
+      changed_when: false
+      check_mode: no
+
+    - name: IP6Tables | compare running and saved config and reload when needed
+      ansible.builtin.shell: /sbin/ip6tables-restore < /etc/sysconfig/ip6tables
+      become: true
+      when: ip6tables_running_config.stdout | flatten != ip6tables_saved_config.stdout | flatten
+      notify: restart fail2ban
+  when: not iptables_v6_template.changed
 
 - name: IPTables | start service & enable onboot
   ansible.builtin.systemd:
-    name: iptables
+    name: "{{ item }}"
     state: started
     enabled: yes
+  become: true
+  loop:
+    - iptables
+    - ip6tables
   notify: restart fail2ban
 ...

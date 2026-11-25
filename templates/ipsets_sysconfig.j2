@@ -1,0 +1,12 @@
+{# Loaded at boot by ipset.service (RedHat), before iptables.service. #}
+{# Plain "ipset save" format: ipset.service does its own temp/swap handling. #}
+{% if ipset_rules_merged is defined %}
+{%   for _ipset_rule in ipset_rules_merged %}
+create {{ _ipset_rule['name'] }} {{ _ipset_rule['type'] }}
+{%     if _ipset_rule['addresses'] is defined %}
+{%       for _ipset_rule_address in _ipset_rule['addresses'] | unique %}
+add {{ _ipset_rule['name'] }} {{ _ipset_rule_address }}
+{%       endfor %}
+{%     endif %}
+{%   endfor %}
+{% endif %}

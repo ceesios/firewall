@@ -1,43 +1,48 @@
 ---
 - name: IPTables | install packages
-  package:
+  ansible.builtin.package:
     name:
       - iptables
       - iptables-persistent
     state: present
+  become: true
   register: iptables_install
   retries: 5
   until: iptables_install is success
   tags: install
 
 - name: IPTables | create validate scripts
-  copy:
+  ansible.builtin.copy:
     src: "{{item}}"
     dest: "/usr/local/bin/{{item}}"
     mode: 0755
+  become: true
   with_items:
     - iptables-validate
     - ip6tables-validate
 
 - name: IPTables | create rsyslog config
-  copy:
+  ansible.builtin.copy:
     src: "rsyslog_iptables.conf"
     dest: "/etc/rsyslog.d/21-iptables.conf"
     mode: 0644
+  become: true
   notify: restart rsyslog
 
 - name: IPTables | create rsyslog config
-  copy:
+  ansible.builtin.copy:
     src: "rsyslog_iptablesv6.conf"
     dest: "/etc/rsyslog.d/22-iptables-v6.conf"
     mode: 0644
+  become: true
   notify: restart rsyslog
 
 - name: IPTables | create iptables config directory
-  file:
+  ansible.builtin.file:
     path: "{{ directory_item }}"
     state: directory
     mode: 0755
+  become: true
   loop:
     - "/etc/network/if-up.d"
     - "/etc/iptables/"
@@ -49,24 +54,26 @@
 #     manager: auto
 
 - name: IPTables | set iptables.v4 template
-  template:
+  ansible.builtin.template:
     src: "rules.v4.j2"
     dest: /etc/iptables/rules.v4
     validate: /usr/local/bin/iptables-validate %s
     mode: 0644
     backup: yes
+  become: true
   tags: config
   register: iptables_v4_template
   notify:
     - reload ip4tables
 
 - name: IPTables | set iptables.v4 nat template
-  template:
+  ansible.builtin.template:
     src: rules.v4.nat.j2
     dest: /etc/iptables/rules.v4.nat
     validate: /usr/local/bin/iptables-validate %s
     mode: 0644
     backup: yes
+  become: true
   tags: config
   register: iptables_v4_template_nat
   notify:
@@ -77,13 +84,15 @@
 - name: IPTables | check running ipv4 config when not changed and not dockerhost
   block:
     - name: IPTables | get INPUT and FORWARD from running filter table
-      shell: iptables-save -t filter | grep -e "^-A INPUT" -e "^-A FORWARD" || true
+      ansible.builtin.shell: iptables-save -t filter | grep -e "^-A INPUT" -e "^-A FORWARD" || true
+      become: true
       register: iptables_running_config
       changed_when: false
       check_mode: no
 
     - name: IPTables | get INPUT and FORWARD from saved filter table
-      shell: cat /etc/iptables/rules.v4 | grep -e "^-A INPUT" -e "^-A FORWARD" || true
+      ansible.builtin.shell: cat /etc/iptables/rules.v4 | grep -e "^-A INPUT" -e "^-A FORWARD" || true
+      become: true
       register: iptables_saved_config
       changed_when: false
       check_mode: no
@@ -103,7 +112,7 @@
       register: ip4tables_diff
 
     - name: IPTables | reload filter table when needed
-      debug:
+      ansible.builtin.debug:
         msg: "iptables running config is not equal to saved config"
       when:
         - ip4tables_diff.diff_lines | length>0
@@ -116,13 +125,15 @@
 - name: IPTables | check running ipv4 nat table when not changed and not dockerhost
   block:
     - name: IPTables | get running nat table
-      shell: iptables-save -t nat | grep -e "^-A " || true
+      ansible.builtin.shell: iptables-save -t nat | grep -e "^-A " || true
+      become: true
       register: iptables_running_config_nat
       changed_when: false
       check_mode: no
 
     - name: IPTables | get saved nat table
-      shell: cat /etc/iptables/rules.v4.nat | grep -e "^-A " || true
+      ansible.builtin.shell: cat /etc/iptables/rules.v4.nat | grep -e "^-A " || true
+      become: true
       register: iptables_saved_config_nat
       changed_when: false
       check_mode: no
@@ -154,7 +165,7 @@
     - fw_config.dockerhost is undefined
 
 - name: IPTables | set iptables.v6 template
-  template:
+  ansible.builtin.template:
     src: rules.v6.j2
     dest: /etc/iptables/rules.v6
     mode: 0644
@@ -168,13 +179,15 @@
 - name: IP6Tables | check running ipv6 config when not changed
   block:
     - name: IP6Tables | get running config
-      shell: ip6tables-save -t filter | grep -e "^-A " || true
+      ansible.builtin.shell: ip6tables-save -t filter | grep -e "^-A " || true
+      become: true
       register: ip6tables_running_config
       changed_when: false
       check_mode: no
 
     - name: IP6Tables | get saved config
-      shell: cat /etc/iptables/rules.v6 | grep -e "^-A " || true
+      ansible.builtin.shell: cat /etc/iptables/rules.v6 | grep -e "^-A " || true
+      become: true
       register: ip6tables_saved_config
       changed_when: false
       check_mode: no
@@ -194,7 +207,7 @@
       register: ip6tables_diff
 
     - name: IP6Tables | reload ipv6 config when needed
-      debug:
+      ansible.builtin.debug:
         msg: "iptables running config is not equal to saved config"
       when: ip6tables_diff.diff_lines | length>0
       changed_when: true

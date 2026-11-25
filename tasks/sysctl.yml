@@ -32,7 +32,24 @@
     sysctl_file=/etc/sysctl.conf
     reload=yes
   with_items: "{{ interfaces }}"
-  when: not firewall_enable_ipv6 and not (item is match(":[0-9]+"))
+  when:
+    - not firewall_enable_ipv6 and not (item is match(":[0-9]+"))
+    - not (firewall_ipv6_keep_lo | bool and item == "lo")
+  tags:
+    - ipv6
+
+# Some services (e.g. FreeIPA) need ::1 on lo even when IPv6 is disabled elsewhere
+- name: keep IPv6 on lo
+  ansible.posix.sysctl:
+    name: net.ipv6.conf.lo.disable_ipv6
+    value: "0"
+    state: present
+    sysctl_file: /etc/sysctl.conf
+    reload: true
+  become: true
+  when:
+    - not firewall_enable_ipv6
+    - firewall_ipv6_keep_lo | bool
   tags:
     - ipv6
 

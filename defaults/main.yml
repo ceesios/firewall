@@ -1,6 +1,8 @@
 ---
 firewall_ufw: false
 firewall_enable_ipv6: false
+# When firewall_enable_ipv6 is false: keep IPv6 (::1) enabled on lo (needed by e.g. FreeIPA)
+firewall_ipv6_keep_lo: false
   # To enable nat
   # snat_enabled: true
   # wan_nic: ens192

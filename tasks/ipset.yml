@@ -3,10 +3,11 @@
 # Might be nice to look into blocklists later
 
 - name: ipset | install ipset package
-  package:
+  ansible.builtin.package:
     name:
      - ipset
     state: present
+  become: true
   register: ipset_install
   retries: 5
   until: ipset_install is success
@@ -15,10 +16,11 @@
     - ansible_distribution == "Ubuntu"
 
 - name: ipset | install ipset persistent package ansible_distribution_major_version>18.04
-  package:
+  ansible.builtin.package:
     name:
      - ipset-persistent
     state: present
+  become: true
   register: ipset_install
   retries: 5
   until: ipset_install is success
@@ -27,9 +29,22 @@
     - ansible_distribution == "Ubuntu"
     - ansible_distribution_major_version | int > 18
 
+- name: ipset | install ipset packages (RedHat)
+  ansible.builtin.package:
+    name:
+      - ipset
+      - ipset-service
+    state: present
+  become: true
+  register: ipset_install
+  retries: 5
+  until: ipset_install is success
+  tags: install, ipset
+  when:
+    - ansible_facts['os_family'] == "RedHat"
 
 - name: configure | Capturing ipset Names
-  command: ipset list -n
+  ansible.builtin.command: ipset list -n
   become: true
   register: _ipset_list_names
   changed_when: false
@@ -37,34 +52,60 @@
 
 # There are reports that on Ubuntu 24.04 netfilter-persistent is broken, so we use both /etc/ipset/ and /etc/iptables/
 - name: ipset | Ensuring /etc/ipset/ Directory Exists for Ubuntu <=24
-  file:
+  ansible.builtin.file:
     path: "/etc/ipset/"
     state: directory
+  become: true
   tags: ipset
   when: ansible_distribution == "Ubuntu" and ansible_distribution_major_version | int <= 24
 
 - name: ipset | Generating ipset config for Ubuntu <=24
-  template:
+  ansible.builtin.template:
     src: ipsets.j2
     dest: "/etc/ipset/ipsets"
+  become: true
   register: ipset_config
   tags: ipset
   when: ansible_distribution == "Ubuntu" and ansible_distribution_major_version | int <= 24
 
 - name: ipset | Ensuring /etc/ipset/ Directory Exists
-  file:
+  ansible.builtin.file:
     path: "/etc/iptables/"
     state: directory
+  become: true
   tags: ipset
 
 - name: ipset | Generating ipset config
-  template:
+  ansible.builtin.template:
     src: ipsets.j2
     dest: "/etc/iptables/ipsets"
+  become: true
   register: ipset_config
   tags: ipset
 
 - name: ipset | Restoring ipset Rules
-  shell: ipset restore -exist < /etc/iptables/ipsets
+  ansible.builtin.shell: ipset restore -exist < /etc/iptables/ipsets
+  become: true
   when: ipset_config.changed
   tags: ipset
+
+# RedHat: ipset.service (ipset-service package) loads /etc/sysconfig/ipset at boot,
+# before iptables.service/ip6tables.service, so rules using sets survive a reboot.
+# The file uses plain "ipset save" format (create/add); the service does its own swap.
+- name: ipset | Generating /etc/sysconfig/ipset (RedHat)
+  ansible.builtin.template:
+    src: ipsets_sysconfig.j2
+    dest: /etc/sysconfig/ipset
+    mode: "0600"
+  become: true
+  tags: ipset
+  when: ansible_facts['os_family'] == "RedHat"
+
+- name: ipset | start ipset service & enable onboot (RedHat)
+  ansible.builtin.systemd:
+    name: ipset
+    state: started
+    enabled: true
+  become: true
+  tags: ipset
+  when: ansible_facts['os_family'] == "RedHat"

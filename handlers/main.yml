@@ -1,16 +1,19 @@
 ---
 - name: restart-ufw
-  service:
+  ansible.builtin.service:
     name: ufw
     state: restarted
+  become: yes
 
 - name: ip4tables restore nat chain
-  shell: /sbin/iptables-restore < /etc/iptables/rules.v4.nat
+  ansible.builtin.shell: /sbin/iptables-restore < /etc/iptables/rules.v4.nat
   listen: "reload ipnattables"
+  become: yes
 
 - name: ip4tables restore
-  shell: /sbin/iptables-restore < /etc/iptables/rules.v4
+  ansible.builtin.shell: /sbin/iptables-restore < /etc/iptables/rules.v4
   listen: "reload ip4tables"
+  become: yes
 
 - name: Restart Docker
   ansible.builtin.service:
@@ -25,20 +28,41 @@
     - "reload ipnattables"
 
 - name: reload ip6tables
-  shell: /sbin/ip6tables-restore < /etc/iptables/rules.v6
+  ansible.builtin.shell: /sbin/ip6tables-restore < /etc/iptables/rules.v6
+  become: yes
 
 - name: restart iptables service
-  service:
+  ansible.builtin.service:
     name: iptables
     state: restarted
+  become: yes
+
+- name: restart ip6tables service
+  ansible.builtin.service:
+    name: ip6tables
+    state: restarted
+  become: yes
 
 - name: restart rsyslog
-  service:
+  ansible.builtin.service:
     name: rsyslog
     state: restarted
+  become: yes
 
-- name: restart fail2ban
-  service:
+# fail2ban is optional: only restart it when the unit exists on the host
+- name: check fail2ban service
+  ansible.builtin.command: systemctl cat fail2ban.service
+  register: _fail2ban_unit
+  failed_when: false
+  changed_when: false
+  check_mode: no
+  listen: "restart fail2ban"
+
+- name: restart fail2ban service
+  ansible.builtin.service:
     name: fail2ban
     state: restarted
+  become: yes
+  when: _fail2ban_unit.rc == 0
+  listen: "restart fail2ban"
 ...

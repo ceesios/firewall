@@ -14,6 +14,9 @@ galaxy_info:
         - noble
         - jammy
         - focal
+    - name: EL
+      versions:
+        - "9"
 
   galaxy_tags: []
 
