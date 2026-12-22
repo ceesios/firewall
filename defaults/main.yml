@@ -3,6 +3,14 @@ firewall_ufw: false
 firewall_enable_ipv6: false
 # When firewall_enable_ipv6 is false: keep IPv6 (::1) enabled on lo (needed by e.g. FreeIPA)
 firewall_ipv6_keep_lo: false
+# Drift check: prefixes of chains that other tools manage (fail2ban, ...).
+# Rules in these chains, and jumps to them, are left out when the running
+# filter table is compared with the saved rules, so a difference there does not
+# trigger a reload that would wipe them. Setting this replaces the list: keep f2b-.
+# On dockerhosts Docker's own chains and jumps are left out as well, except the
+# contents of DOCKER-USER (the policy this role manages).
+firewall_drift_ignore:
+  - f2b-
   # To enable nat
   # snat_enabled: true
   # wan_nic: ens192
@@ -19,6 +27,14 @@ firewall_defaults:
   output_policy: ACCEPT  # allow outgoing traffic by policy
   forward_policy: ACCEPT # allow forwarding traffic by policy
   log: true  # Log policy dropped traffic
+  # Dockerhost: containers may start connections, as with plain Docker.
+  # Traffic coming in from docker_bridges returns from DOCKER-USER after your
+  # own DOCKER-USER rules (so a deny rule there still wins), before the default-deny.
+  # Docker's own chains still isolate networks from each other.
+  docker_allow_outgoing: true
+  docker_bridges:
+    - docker0
+    - br-+
 firewall:
   rules:
     - comment: "########### CHANGEME ########### prevent locking yourself out"

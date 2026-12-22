@@ -15,6 +15,27 @@
       }}"
   tags: always
 
+# Lines of iptables-save output that the drift check leaves out (see drift.yml):
+# - rules in chains starting with a firewall_drift_ignore prefix, and jumps to them
+# - on dockerhosts: Docker's chains (not the contents of DOCKER-USER), jumps to them,
+#   Docker's FORWARD rules for its bridges (docker0, br-<id>) and Docker's
+#   "-A DOCKER-USER -j RETURN" (unreachable after this role's default-deny)
+- name: Build drift check ignore pattern
+  ansible.builtin.set_fact:
+    _fw_drift_ignore_re: >-
+      {%- set dockerhost = fw_config.dockerhost | default(false) | bool -%}
+      {%- set prefixes = (firewall_drift_ignore | default([]) | list) + (['DOCKER'] if dockerhost else []) -%}
+      {%- set res = [] -%}
+      {%- if prefixes | length > 0 -%}
+      {%-   set p = prefixes | map('regex_escape') | join('|') -%}
+      {%-   set res = res + ['^-A (?!DOCKER-USER )(?:' ~ p ~ ')', ' -[jg] (?:' ~ p ~ ')'] -%}
+      {%- endif -%}
+      {%- if dockerhost -%}
+      {%-   set res = res + ['^-A FORWARD .*-[io] (?:docker0|br-[0-9a-f]{12})(?: |$)', '^-A DOCKER-USER -j RETURN$'] -%}
+      {%- endif -%}
+      {{ res | join('|') if res | length > 0 else '(?!)' }}
+  tags: always
+
 - name: Show merged configuration
   debug:
     msg: "{{ fw_config }}"

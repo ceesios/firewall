@@ -1,0 +1,42 @@
+---
+# Drift check: compare the running filter table with the saved rules file.
+# Imported with vars:
+#   _drift_family: 4 or 6
+#   _drift_file:   the saved rules file
+# Sets:
+#   _drift_running_rules / _drift_saved_rules: the compared "-A" lines
+#   _drift_changed: true when they differ
+# Rules matching _fw_drift_ignore_re (see main.yml: firewall_drift_ignore and,
+# on dockerhosts, Docker's own chains and jumps) are left out on both sides.
+
+- name: "IPTables | drift v{{ _drift_family }} | get running filter table"
+  ansible.builtin.command: "{{ 'iptables-save' if _drift_family | int == 4 else 'ip6tables-save' }} -t filter"
+  become: true
+  register: _drift_running
+  changed_when: false
+  check_mode: false
+
+- name: "IPTables | drift v{{ _drift_family }} | get saved filter table as iptables-save prints it"
+  ansible.builtin.command: "/usr/local/bin/iptables-canonical {{ _drift_family }} {{ _drift_file }}"
+  become: true
+  register: _drift_saved
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "IPTables | drift v{{ _drift_family }} | warn when the saved rules could not be normalised"
+  ansible.builtin.debug:
+    msg: >-
+      drift check v{{ _drift_family }} skipped (rc {{ _drift_saved.rc }}):
+      {{ _drift_saved.stderr | default('', true) or _drift_saved.msg | default('') }}
+      {{ '(in check mode iptables-canonical is not installed yet on the first run)' if ansible_check_mode else '' }}
+  when: _drift_saved.rc != 0
+
+- name: "IPTables | drift v{{ _drift_family }} | select compared rules"
+  ansible.builtin.set_fact:
+    _drift_running_rules: "{{ _drift_running.stdout_lines | select('match', '-A ') | reject('search', _fw_drift_ignore_re) | list }}"
+    _drift_saved_rules: "{{ _drift_saved.stdout_lines | select('match', '-A ') | reject('search', _fw_drift_ignore_re) | list }}"
+
+- name: "IPTables | drift v{{ _drift_family }} | compare"
+  ansible.builtin.set_fact:
+    _drift_changed: "{{ _drift_saved.rc == 0 and _drift_running_rules != _drift_saved_rules }}"

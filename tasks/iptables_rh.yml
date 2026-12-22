@@ -51,6 +51,7 @@
   with_items:
     - iptables-validate
     - ip6tables-validate
+    - iptables-canonical
 
 - name: IPTables | create rsyslog config
   ansible.builtin.copy:
@@ -79,37 +80,26 @@
   tags: config
   register: iptables_v4_template
   notify:
-    - restart iptables service
-    - restart fail2ban
+    - reload ip4tables
 
-- name: IPTables | check running ipv4 config when not changed
-  block:
-    - name: IPTables | get running config
-      ansible.builtin.shell: iptables-save | grep "^-A " || true
-      become: true
-      register: iptables_running_config
-      changed_when: false
-      check_mode: no
-
-    - name: IPTables | get saved config
-      ansible.builtin.shell: cat /etc/sysconfig/iptables | grep "^-A " || true
-      become: true
-      register: iptables_saved_config
-      changed_when: false
-      check_mode: no
-
-    - debug:
-        msg: "{{ iptables_running_config.stdout | flatten }}"
-
-    - debug:
-        msg: "{{ iptables_saved_config.stdout | flatten }}"
-
-    - name: IPTables | compare running and saved config and reload when needed
-      ansible.builtin.shell: /sbin/iptables-restore < /etc/sysconfig/iptables
-      become: true
-      when: iptables_running_config.stdout | flatten != iptables_saved_config.stdout | flatten
-      notify: restart fail2ban
+- name: IPTables | drift check ipv4 filter table when not changed
   when: not iptables_v4_template.changed
+  block:
+    - name: IPTables | compare running and saved ipv4 filter table
+      ansible.builtin.import_tasks: drift.yml
+      vars:
+        _drift_family: 4
+        _drift_file: /etc/sysconfig/iptables
+
+    - name: IPTables | reload filter table when needed
+      ansible.builtin.debug:
+        msg:
+          - "iptables running config is not equal to saved config"
+          - "saved, not running: {{ _drift_saved_rules | difference(_drift_running_rules) }}"
+          - "running, not saved: {{ _drift_running_rules | difference(_drift_saved_rules) }}"
+      when: _drift_changed | bool
+      changed_when: true
+      notify: reload ip4tables
 
 - name: IP6Tables | set ip6tables template
   ansible.builtin.template:
@@ -122,31 +112,26 @@
   tags: config
   register: iptables_v6_template
   notify:
-    - restart ip6tables service
-    - restart fail2ban
+    - reload ip6tables
 
-- name: IP6Tables | check running ipv6 config when not changed
-  block:
-    - name: IP6Tables | get running config
-      ansible.builtin.shell: ip6tables-save -t filter | grep "^-A " || true
-      become: true
-      register: ip6tables_running_config
-      changed_when: false
-      check_mode: no
-
-    - name: IP6Tables | get saved config
-      ansible.builtin.shell: cat /etc/sysconfig/ip6tables | grep "^-A " || true
-      become: true
-      register: ip6tables_saved_config
-      changed_when: false
-      check_mode: no
-
-    - name: IP6Tables | compare running and saved config and reload when needed
-      ansible.builtin.shell: /sbin/ip6tables-restore < /etc/sysconfig/ip6tables
-      become: true
-      when: ip6tables_running_config.stdout | flatten != ip6tables_saved_config.stdout | flatten
-      notify: restart fail2ban
+- name: IP6Tables | drift check ipv6 filter table when not changed
   when: not iptables_v6_template.changed
+  block:
+    - name: IP6Tables | compare running and saved ipv6 filter table
+      ansible.builtin.import_tasks: drift.yml
+      vars:
+        _drift_family: 6
+        _drift_file: /etc/sysconfig/ip6tables
+
+    - name: IP6Tables | reload ipv6 config when needed
+      ansible.builtin.debug:
+        msg:
+          - "ip6tables running config is not equal to saved config"
+          - "saved, not running: {{ _drift_saved_rules | difference(_drift_running_rules) }}"
+          - "running, not saved: {{ _drift_running_rules | difference(_drift_saved_rules) }}"
+      when: _drift_changed | bool
+      changed_when: true
+      notify: reload ip6tables
 
 - name: IPTables | start service & enable onboot
   ansible.builtin.systemd:

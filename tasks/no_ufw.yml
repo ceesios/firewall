@@ -1,5 +1,6 @@
 ---
 - name: UFW | remove ufw packages
+  become: true
   package:
     name: ufw
     state: absent
@@ -9,6 +10,7 @@
   tags: install
 
 - name: UFW | remove ufw configuration
+  become: true
   file:
     path: /etc/ufw
     state: absent

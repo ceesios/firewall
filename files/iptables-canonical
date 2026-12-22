@@ -1,0 +1,31 @@
+#!/bin/bash
+# Print the filter table of an iptables-restore file exactly as iptables-save
+# would print it, by loading the file into a throw-away network namespace.
+#
+# Used by the drift check: the text in a rules file differs from what
+# iptables-save prints for the same rules ("-I" order, "-p all", ctstate
+# order, comment quoting, ...), so the file is normalised before comparing.
+#
+# Usage: iptables-canonical 4|6 RULESFILE
+case "$1" in
+  4) restore=iptables-restore;  save=iptables-save ;;
+  6) restore=ip6tables-restore; save=ip6tables-save ;;
+  *) echo "usage: $0 4|6 RULESFILE" >&2; exit 2 ;;
+esac
+rules=$2
+[ -r "$rules" ] || { echo "cannot read $rules" >&2; exit 2; }
+
+# ipsets exist per network namespace: copy the set definitions (no members),
+# so rules using "-m set --match-set" can be loaded.
+sets=""
+if command -v ipset >/dev/null 2>&1; then
+  sets=$(ipset save 2>/dev/null | grep '^create ')
+fi
+
+SETS="$sets" exec unshare --net sh -c '
+  if [ -n "$SETS" ]; then
+    printf "%s\n" "$SETS" | ipset restore -exist || { echo "ipset restore failed" >&2; exit 3; }
+  fi
+  "$2" < "$1" || { echo "$2 failed on $1" >&2; exit 4; }
+  exec "$3" -t filter
+' sh "$rules" "$restore" "$save"

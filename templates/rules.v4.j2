@@ -93,6 +93,11 @@ COMMIT
 
 {% if fw_config.dockerhost is defined and fw_config.dockerhost %}
 -I DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+{% if fw_config.docker_allow_outgoing | default(true) | bool %}
+{% for nic in fw_config.docker_bridges | default(['docker0', 'br-+']) %}
+-A DOCKER-USER -i {{ nic }} -m comment --comment "98 Docker outgoing" -j RETURN
+{% endfor %}
+{% endif %}
 -A DOCKER-USER -j LOG --log-prefix "iptables:DOCKER-USER:DROP "
 -A DOCKER-USER -m comment --comment "99 Default-deny" -j DROP
 {% endif %}

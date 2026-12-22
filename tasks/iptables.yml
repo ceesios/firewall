@@ -20,6 +20,7 @@
   with_items:
     - iptables-validate
     - ip6tables-validate
+    - iptables-canonical
 
 - name: IPTables | create rsyslog config
   ansible.builtin.copy:
@@ -81,46 +82,24 @@
   when:
     - firewall_nat is defined
 
-- name: IPTables | check running ipv4 config when not changed and not dockerhost
+- name: IPTables | drift check ipv4 filter table when not changed
+  when: not iptables_v4_template.changed
   block:
-    - name: IPTables | get INPUT and FORWARD from running filter table
-      ansible.builtin.shell: iptables-save -t filter | grep -e "^-A INPUT" -e "^-A FORWARD" || true
-      become: true
-      register: iptables_running_config
-      changed_when: false
-      check_mode: no
-
-    - name: IPTables | get INPUT and FORWARD from saved filter table
-      ansible.builtin.shell: cat /etc/iptables/rules.v4 | grep -e "^-A INPUT" -e "^-A FORWARD" || true
-      become: true
-      register: iptables_saved_config
-      changed_when: false
-      check_mode: no
-
-    # - name: iptables_running_config
-    #   debug:
-    #     msg: "{{ iptables_running_config.stdout }}"
-
-    # - name: iptables_saved_config
-    #   debug:
-    #     msg: "{{ iptables_saved_config.stdout }}"
-
-    - name: IPTables | compare running and saved filter table
-      ansible.utils.fact_diff:
-        before: "{{ iptables_running_config.stdout }}"
-        after: "{{ iptables_saved_config.stdout }}"
-      register: ip4tables_diff
+    - name: IPTables | compare running and saved ipv4 filter table
+      ansible.builtin.import_tasks: drift.yml
+      vars:
+        _drift_family: 4
+        _drift_file: /etc/iptables/rules.v4
 
     - name: IPTables | reload filter table when needed
       ansible.builtin.debug:
-        msg: "iptables running config is not equal to saved config"
-      when:
-        - ip4tables_diff.diff_lines | length>0
+        msg:
+          - "iptables running config is not equal to saved config"
+          - "saved, not running: {{ _drift_saved_rules | difference(_drift_running_rules) }}"
+          - "running, not saved: {{ _drift_running_rules | difference(_drift_saved_rules) }}"
+      when: _drift_changed | bool
       changed_when: true
       notify: reload ip4tables
-  when:
-    - not iptables_v4_template.changed
-    - fw_config.dockerhost is undefined
 
 - name: IPTables | check running ipv4 nat table when not changed and not dockerhost
   block:
@@ -165,6 +144,7 @@
     - fw_config.dockerhost is undefined
 
 - name: IPTables | set iptables.v6 template
+  become: true
   ansible.builtin.template:
     src: rules.v6.j2
     dest: /etc/iptables/rules.v6
@@ -176,46 +156,27 @@
   notify:
     - reload ip6tables
 
-- name: IP6Tables | check running ipv6 config when not changed
+- name: IP6Tables | drift check ipv6 filter table when not changed
+  when: not iptables_v6_template.changed
   block:
-    - name: IP6Tables | get running config
-      ansible.builtin.shell: ip6tables-save -t filter | grep -e "^-A " || true
-      become: true
-      register: ip6tables_running_config
-      changed_when: false
-      check_mode: no
-
-    - name: IP6Tables | get saved config
-      ansible.builtin.shell: cat /etc/iptables/rules.v6 | grep -e "^-A " || true
-      become: true
-      register: ip6tables_saved_config
-      changed_when: false
-      check_mode: no
-
-    # - name: ip6tables_running_config
-    #   debug:
-    #     msg: "{{ ip6tables_running_config.stdout }}"
-
-    # - name: ip6tables_saved_config
-    #   debug:
-    #     msg: "{{ ip6tables_saved_config.stdout }}"
-
-    - name: IP6Tables | compare running and saved ipv6 config
-      ansible.utils.fact_diff:
-        before: "{{ ip6tables_running_config.stdout }}"
-        after: "{{ ip6tables_saved_config.stdout }}"
-      register: ip6tables_diff
+    - name: IP6Tables | compare running and saved ipv6 filter table
+      ansible.builtin.import_tasks: drift.yml
+      vars:
+        _drift_family: 6
+        _drift_file: /etc/iptables/rules.v6
 
     - name: IP6Tables | reload ipv6 config when needed
       ansible.builtin.debug:
-        msg: "iptables running config is not equal to saved config"
-      when: ip6tables_diff.diff_lines | length>0
+        msg:
+          - "ip6tables running config is not equal to saved config"
+          - "saved, not running: {{ _drift_saved_rules | difference(_drift_running_rules) }}"
+          - "running, not saved: {{ _drift_running_rules | difference(_drift_saved_rules) }}"
+      when: _drift_changed | bool
       changed_when: true
       notify: reload ip6tables
 
-  when: not iptables_v6_template.changed
-
 - name: IPTables | create iptables up script for network interface(s)
+  become: true
   ansible.builtin.template:
     src: iptables-restore.j2
     dest: /etc/network/if-up.d/iptables

@@ -1,4 +1,6 @@
 ---
+# Handlers run in the order they are listed here, not in notify order:
+# restore the tables first, then let Docker and fail2ban re-add their rules.
 - name: restart-ufw
   ansible.builtin.service:
     name: ufw
@@ -11,24 +13,16 @@
   become: yes
 
 - name: ip4tables restore
-  ansible.builtin.shell: /sbin/iptables-restore < /etc/iptables/rules.v4
+  ansible.builtin.shell: >-
+    /sbin/iptables-restore <
+    {{ '/etc/sysconfig/iptables' if ansible_facts['os_family'] == 'RedHat' else '/etc/iptables/rules.v4' }}
   listen: "reload ip4tables"
   become: yes
 
-- name: Restart Docker
-  ansible.builtin.service:
-    name: docker
-    state: restarted
-  when:
-    - fw_config.dockerhost is defined
-    - fw_config.dockerhost
-    - no_restart is not defined
-  listen:
-    - "reload ip4tables"
-    - "reload ipnattables"
-
 - name: reload ip6tables
-  ansible.builtin.shell: /sbin/ip6tables-restore < /etc/iptables/rules.v6
+  ansible.builtin.shell: >-
+    /sbin/ip6tables-restore <
+    {{ '/etc/sysconfig/ip6tables' if ansible_facts['os_family'] == 'RedHat' else '/etc/iptables/rules.v6' }}
   become: yes
 
 - name: restart iptables service
@@ -37,11 +31,20 @@
     state: restarted
   become: yes
 
-- name: restart ip6tables service
+# A restore wipes Docker's chains and jumps (v4 and v6); dockerd re-creates them on start
+- name: Restart Docker
   ansible.builtin.service:
-    name: ip6tables
+    name: docker
     state: restarted
   become: yes
+  when:
+    - fw_config.dockerhost is defined
+    - fw_config.dockerhost
+    - no_restart is not defined
+  listen:
+    - "reload ip4tables"
+    - "reload ipnattables"
+    - "reload ip6tables"
 
 - name: restart rsyslog
   ansible.builtin.service:
@@ -49,20 +52,15 @@
     state: restarted
   become: yes
 
-# fail2ban is optional: only restart it when the unit exists on the host
-- name: check fail2ban service
-  ansible.builtin.command: systemctl cat fail2ban.service
-  register: _fail2ban_unit
-  failed_when: false
-  changed_when: false
-  check_mode: no
-  listen: "restart fail2ban"
-
-- name: restart fail2ban service
-  ansible.builtin.service:
-    name: fail2ban
-    state: restarted
+# A restore also wipes fail2ban's chains. fail2ban is optional:
+# try-restart only restarts a running unit; rc 5 = unit not installed.
+- name: restart fail2ban
+  ansible.builtin.command: systemctl try-restart fail2ban.service
+  register: _fail2ban_restart
+  changed_when: _fail2ban_restart.rc == 0
+  failed_when: _fail2ban_restart.rc not in [0, 5]
   become: yes
-  when: _fail2ban_unit.rc == 0
-  listen: "restart fail2ban"
+  listen:
+    - "reload ip4tables"
+    - "reload ip6tables"
 ...

@@ -1,5 +1,6 @@
 ---
 - name: install ufw packages
+  become: true
   package:
     name:
       - iptables
@@ -12,6 +13,7 @@
     - install
 
 - name: NAT | set DEFAULT_FORWARD_POLICY
+  become: true
   lineinfile:
     path: /etc/default/ufw
     regexp: '^DEFAULT_FORWARD_POLICY=.*'
@@ -20,6 +22,7 @@
   notify: restart-ufw
 
 - name: NAT | set ip_forward
+  become: true
   lineinfile:
     path: /etc/ufw/sysctl.conf
     regexp: '^#*net/ipv4/ip_forward=.*'
@@ -28,6 +31,7 @@
   notify: restart-ufw
 
 - name: NAT | set before.rules
+  become: true
   template:
     dest: /etc/ufw/before.rules
     src: before.rules.j2
@@ -35,6 +39,7 @@
   notify: restart-ufw
 
 - name: Add rules to ufw
+  become: true
   ufw:
     comment: "{{ item.comment }}"
     rule: "{{ item.policy | default('allow') }}"
@@ -52,6 +57,7 @@
   when: item.interface is not defined
 
 - name: ensure ufw is running
+  become: true
   ufw:
     state: enabled
     policy: "{{ fw_config.policy }}"

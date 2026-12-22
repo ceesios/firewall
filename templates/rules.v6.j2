@@ -14,6 +14,9 @@
 {% else %}
 :OUTPUT ACCEPT [0:0]
 {% endif -%}
+{% if fw_config.dockerhost is defined and fw_config.dockerhost %}
+:DOCKER-USER - [0:0]
+{% endif -%}
 
 {% if fw_config.chains is defined %}
 {% for chain in fw_config.chains %}
@@ -24,6 +27,9 @@
 # Hardcoded INPUT rules
 -A INPUT -i lo -m comment --comment "accept all to lo interface" -j ACCEPT
 -A INPUT -m state --state RELATED,ESTABLISHED -m comment --comment "accept related and established" -j ACCEPT
+{% if fw_config.dockerhost is defined and fw_config.dockerhost %}
+-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+{% endif %}
 
 {% for rule in fw_config.rulesv6|sort(attribute="comment") %}
 {% if rule.proto is defined and rule.proto == "any" %}{% set proto = 'all' %}
@@ -53,6 +59,15 @@
 
 {% endfor %}
 
+{% if fw_config.dockerhost is defined and fw_config.dockerhost %}
+{% if fw_config.docker_allow_outgoing | default(true) | bool %}
+{% for nic in fw_config.docker_bridges | default(['docker0', 'br-+']) %}
+-A DOCKER-USER -i {{ nic }} -m comment --comment "98 Docker outgoing" -j RETURN
+{% endfor %}
+{% endif %}
+-A DOCKER-USER -j LOG --log-prefix "iptables-v6:DOCKER-USER:DROP "
+-A DOCKER-USER -m comment --comment "99 Default-deny" -j DROP
+{% endif %}
 
 {% if fw_config.input_policy == "DROP" or fw_config.input_policy == "deny" %}
 {% if fw_config.log %}

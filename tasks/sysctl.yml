@@ -25,6 +25,7 @@
     - ipv6
 
 - name: disable IPv6
+  become: true
   sysctl:
     name=net.ipv6.conf.{{ item }}.disable_ipv6
     value=1
@@ -54,6 +55,7 @@
     - ipv6
 
 - name: enable IPv6
+  become: true
   sysctl:
     name=net.ipv6.conf.{{ item }}.disable_ipv6
     value=0
@@ -66,6 +68,7 @@
     - ipv6
 
 - name: enable ip forwarding
+  become: true
   sysctl:
     name=net.ipv4.ip_forward
     value=1
@@ -75,6 +78,7 @@
   when: (firewall_nat is defined and firewall_nat.snat_enabled) or (fw_config.dockerhost is defined and fw_config.dockerhost)
 
 - name: disable ip forwarding
+  become: true
   sysctl:
     name=net.ipv4.ip_forward
     value=0
