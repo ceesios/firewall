@@ -1,0 +1,38 @@
+---
+# Stops before anything is changed when the configuration needs something this role
+# only supports with iptables (Ubuntu).
+
+- name: Firewalld | check the global settings
+  ansible.builtin.assert:
+    that:
+      - not (fw_config.dockerhost | default(false) | bool)
+      - firewall_nat is not defined
+      - fw_config.raw_rules is not defined
+      - fw_config.chains is not defined
+      - fw_config.input_policy in ['deny', 'DROP']
+      - fw_config.output_policy == 'ACCEPT'
+    fail_msg: >-
+      Not supported with firewalld (RedHat): dockerhost, firewall_nat, raw_rules, chains,
+      an input_policy other than deny/DROP and an output_policy other than ACCEPT.
+    quiet: true
+
+- name: Firewalld | check the rules
+  ansible.builtin.assert:
+    that:
+      - item.direction | default('in') == 'in'
+      - item.nic is not defined
+      - item.policy | default('allow') in ['allow', 'ACCEPT', 'deny', 'DROP', 'REJECT']
+      - not (item.src_ip is defined and item.src_set is defined)
+      - not (item.dst_ip is defined and item.dst_set is defined)
+      - not (item.src_port is defined and item.dst_port is defined)
+      - (item.src_port is not defined and item.dst_port is not defined) or item.proto | default('tcp') in ['tcp', 'udp']
+      - ([item.src_set, item.dst_set] | select('defined') | list) is subset(_firewalld_ipsets | map(attribute='name'))
+    fail_msg: >-
+      Rule "{{ item.comment }}" is not supported with firewalld (RedHat). Not possible: direction
+      other than in, nic, a policy other than allow/deny/REJECT, src_ip with src_set, dst_ip with
+      dst_set, src_port with dst_port, ports with another proto than tcp/udp, an undefined set.
+    quiet: true
+  loop: "{{ fw_config.rules | default([]) + fw_config.rulesv6 | default([]) }}"
+  loop_control:
+    label: "{{ item.comment }}"
+...

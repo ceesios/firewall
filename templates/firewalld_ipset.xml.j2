@@ -1,0 +1,16 @@
+{# firewalld refuses overlapping networks in a set, so they are merged #}
+{% set type = item.type.split() %}
+{% set addresses = item.addresses | default([]) | unique %}
+{% if type[0] == 'hash:net' %}
+{%   set addresses = addresses | ansible.utils.cidr_merge %}
+{% endif %}
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Managed by Ansible (ceesios.firewall) -->
+<ipset type="{{ type[0] }}">
+{% for option in type[1:] | batch(2) %}
+  <option name="{{ option[0] }}" value="{{ option[1] }}"/>
+{% endfor %}
+{% for address in addresses %}
+  <entry>{{ address }}</entry>
+{% endfor %}
+</ipset>
