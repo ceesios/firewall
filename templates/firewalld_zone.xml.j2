@@ -1,0 +1,55 @@
+{# A rich rule has one source, destination and port, so lists become several rules. #}
+{# The priority keeps the order of the rules the same as with iptables: by comment. #}
+{% macro rich_rules(family, rules) %}
+{% for rule in rules | sort(attribute='comment') %}
+{%   set priority = loop.index - 32000 %}
+{%   set proto = rule.proto | default('tcp') %}
+{%   set policy = rule.policy | default('allow') %}
+{%   set action = {'deny': 'drop', 'DROP': 'drop', 'REJECT': 'reject'}[policy] | default('accept') %}
+  <!-- {{ rule.comment | regex_replace('-(?=-)', '- ') }} -->
+{%   for src_ip in (rule.src_ip | default('')).split(',') %}
+{%     for dst_ip in (rule.dst_ip | default('')).split(',') %}
+{%       for port in (rule.dst_port | default(rule.src_port) | default('') | string).split(',') %}
+  <rule family="{{ family }}" priority="{{ priority }}">
+{%         if rule.src_set is defined %}
+    <source ipset="{{ rule.src_set }}"/>
+{%         elif src_ip %}
+    <source address="{{ src_ip | trim }}"/>
+{%         endif %}
+{%         if rule.dst_set is defined %}
+    <destination ipset="{{ rule.dst_set }}"/>
+{%         elif dst_ip %}
+    <destination address="{{ dst_ip | trim }}"/>
+{%         endif %}
+{%         if port %}
+    <{{ 'port' if rule.dst_port is defined else 'source-port' }} port="{{ port | trim | replace(':', '-') }}" protocol="{{ proto }}"/>
+{%         elif proto != 'any' %}
+    <protocol value="{{ proto }}"/>
+{%         endif %}
+    <{{ action }}/>
+  </rule>
+{%       endfor %}
+{%     endfor %}
+{%   endfor %}
+{% endfor %}
+{% endmacro %}
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Managed by Ansible (ceesios.firewall) -->
+<zone target="DROP">
+  <short>Drop</short>
+  <description>Only the connections below are accepted, the rest is dropped.</description>
+{% if fw_config.forward_policy == 'ACCEPT' %}
+  <forward/>
+{% endif %}
+{{ rich_rules('ipv4', fw_config.rules | default([])) }}
+{{- rich_rules('ipv6', fw_config.rulesv6 | default([])) }}
+{%- if fw_config.log %}
+  <!-- Log what is dropped -->
+  <rule family="ipv4" priority="32767">
+    <log prefix="iptables:INPUT:DROP " level="warning"/>
+  </rule>
+  <rule family="ipv6" priority="32767">
+    <log prefix="iptables-v6:INPUT:DROP " level="warning"/>
+  </rule>
+{% endif %}
+</zone>

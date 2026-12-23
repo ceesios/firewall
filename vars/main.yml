@@ -1,0 +1,12 @@
+---
+# RedHat (firewalld) only
+_firewalld_ipsets: "{{ ipset_rules_merged | default([]) | selectattr('state', 'equalto', 'present') | list }}"
+
+# What is compared to see if a reload is needed
+_firewalld_queries: "{{ ['--zone=drop --list-all'] + (_firewalld_ipsets | map(attribute='name') | map('regex_replace', '^', '--info-ipset=') | list) }}"
+
+# Left out of that comparison: the header, the interfaces (only known at runtime) and
+# reject/drop rules without a priority. Rules of this role always have a priority;
+# fail2ban adds its bans without one.
+_firewalld_ignore_re: '^drop( |$)|^  interfaces:|^\s+rule (?!.*priority=).* (reject|drop)( |$)'
+...

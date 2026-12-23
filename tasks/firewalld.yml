@@ -1,0 +1,101 @@
+---
+# RedHat family: firewalld (nftables). The files are written first and loaded with a
+# single reload: firewalld drops new connections while it reloads, so nothing is open
+# in between.
+
+- name: Firewalld | check that firewalld supports the configuration
+  ansible.builtin.import_tasks: firewalld_assert.yml
+
+- name: Firewalld | install packages
+  ansible.builtin.package:
+    name:
+      - firewalld
+      - rsyslog
+    state: present
+  become: true
+  register: firewalld_install
+  retries: 5
+  until: firewalld_install is success
+
+- name: Firewalld | configure and load
+  # In check mode there is nothing to compare with when firewalld is not installed yet
+  when: not (ansible_check_mode and firewalld_install is changed)
+  block:
+    - name: Firewalld | create rsyslog config
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "/etc/rsyslog.d/{{ item.dest }}"
+        mode: "0644"
+      become: true
+      loop:
+        - {src: rsyslog_iptables.conf, dest: 21-iptables.conf}
+        - {src: rsyslog_iptablesv6.conf, dest: 22-iptables-v6.conf}
+      loop_control:
+        label: "{{ item.dest }}"
+      notify: restart rsyslog
+
+    - name: Firewalld | set ipsets
+      ansible.builtin.template:
+        src: firewalld_ipset.xml.j2
+        dest: "/etc/firewalld/ipsets/{{ item.name }}.xml"
+        mode: "0600"
+      become: true
+      loop: "{{ _firewalld_ipsets }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: firewalld_ipset_files
+
+    - name: Firewalld | set zone drop
+      ansible.builtin.template:
+        src: firewalld_zone.xml.j2
+        dest: /etc/firewalld/zones/drop.xml
+        mode: "0600"
+      become: true
+      register: firewalld_zone_file
+
+    - name: Firewalld | make drop the default zone
+      ansible.builtin.lineinfile:
+        path: /etc/firewalld/firewalld.conf
+        regexp: ^DefaultZone=
+        line: DefaultZone=drop
+      become: true
+      register: firewalld_conf_file
+
+    - name: Firewalld | validate the saved configuration
+      ansible.builtin.command: firewall-offline-cmd --check-config
+      become: true
+      register: firewalld_check
+      changed_when: false
+      # Invalid rules (EL9) and set entries (EL9, EL10) are only skipped with a warning
+      failed_when: >-
+        firewalld_check.rc != 0
+        or (firewalld_check.stdout ~ firewalld_check.stderr) is search('WARNING: INVALID_(?!ICMPTYPE)')
+      check_mode: false
+
+    - name: Firewalld | gather service facts
+      ansible.builtin.service_facts: {}
+
+    # Role version 1.3.0 used iptables-services on RedHat. They conflict with firewalld:
+    # systemd stops them when firewalld starts, but they may not start at boot either.
+    - name: Firewalld | disable the services of role version 1.3.0
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: false
+      become: true
+      loop: [iptables, ip6tables, ipset]
+      when: ansible_facts.services[item ~ '.service'].status | default('') == 'enabled'
+
+    - name: Firewalld | start service & enable onboot
+      ansible.builtin.systemd:
+        name: firewalld
+        state: started
+        enabled: true
+        masked: false
+      become: true
+      register: firewalld_service
+
+    - name: Firewalld | load the saved configuration when needed
+      # In check mode a stopped firewalld is not started, so there is nothing to query
+      when: not (ansible_check_mode and firewalld_service is changed)
+      ansible.builtin.import_tasks: firewalld_load.yml
+...

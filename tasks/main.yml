@@ -74,7 +74,7 @@
         }}"
   when: ipset_files is defined
   loop: '{{ ipset_files }}'
-  tags: ipset
+  tags: [ipset, firewall, firewalld]
 
 - name: Merge ipset configurations
   set_fact:
@@ -87,7 +87,7 @@
                     list_merge='append'
                  ) }}"
   when: ipset_rules is defined
-  tags: ipset
+  tags: [ipset, firewall, firewalld]
 
 - name: show merged ipset rules
   debug:
@@ -101,7 +101,9 @@
       tags:
         - ipset
         - firewall
-  when: ipset_rules is defined
+  when:
+    - ipset_rules is defined
+    - ansible_facts['os_family'] == "Debian"
   tags: always
 
 - name: IPTables | setup IPtables by default
@@ -116,12 +118,13 @@
     - ansible_facts['os_family'] == "Debian" # Debian 10,9,..,Ubuntu 20.04,18.04,e.t.c
   tags: always
 
-- name: IPTables | setup IPtables by default
+- name: Firewalld | setup firewalld by default
   include_tasks:
-    file: iptables_rh.yml
+    file: firewalld.yml
     apply:
       tags:
-        - iptables
+        - firewalld
+        - ipset
         - firewall
   when:
     - not firewall_ufw

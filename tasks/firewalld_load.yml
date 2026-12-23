@@ -1,0 +1,64 @@
+---
+# Reload when a file changed, or when the running configuration differs from the saved
+# one (manual change, or an earlier run that stopped before the reload).
+
+- name: Firewalld | get running configuration
+  ansible.builtin.command: "firewall-cmd {{ item }}"
+  become: true
+  loop: "{{ _firewalld_queries }}"
+  register: firewalld_running
+  changed_when: false
+  # A new set is not known yet: that counts as a difference
+  failed_when: firewalld_running.rc != 0 and 'INVALID_IPSET' not in firewalld_running.stderr
+  check_mode: false
+
+- name: Firewalld | get saved configuration
+  ansible.builtin.command: "firewall-cmd --permanent {{ item }}"
+  become: true
+  loop: "{{ _firewalld_queries }}"
+  register: firewalld_saved
+  changed_when: false
+  # In check mode a new set is not saved
+  failed_when: firewalld_saved.rc != 0 and 'INVALID_IPSET' not in firewalld_saved.stderr
+  check_mode: false
+
+- name: Firewalld | get running default zone
+  ansible.builtin.command: firewall-cmd --get-default-zone
+  become: true
+  register: firewalld_default_zone
+  changed_when: false
+  check_mode: false
+
+- name: Firewalld | compare running and saved configuration
+  ansible.builtin.set_fact:
+    _firewalld_running_lines: "{{ firewalld_running.results | map(attribute='stdout_lines') | flatten | reject('search', _firewalld_ignore_re) | sort }}"
+    _firewalld_saved_lines: "{{ firewalld_saved.results | map(attribute='stdout_lines') | flatten | reject('search', _firewalld_ignore_re) | sort }}"
+
+- name: Firewalld | reload
+  ansible.builtin.command: firewall-cmd --reload
+  become: true
+  when: >-
+    firewalld_ipset_files is changed or firewalld_zone_file is changed or firewalld_conf_file is changed
+    or firewalld_default_zone.stdout != 'drop'
+    or _firewalld_running_lines != _firewalld_saved_lines
+  changed_when: true
+  notify: restart fail2ban
+
+- name: Firewalld | get active zones
+  ansible.builtin.command: firewall-cmd --get-active-zones
+  become: true
+  register: firewalld_active_zones
+  changed_when: false
+
+- name: Firewalld | check that no network interface uses another zone
+  ansible.builtin.assert:
+    that: >-
+      firewalld_active_zones.stdout
+      | regex_findall('^(?!drop\\b)\\S.*\\n  interfaces:.*\\b(?:en|eth)', multiline=True) | length == 0
+    fail_msg: >-
+      A network interface is in another zone than drop, so these rules do not apply to it.
+      Remove the zone from its NetworkManager connection. Active zones:
+      {{ firewalld_active_zones.stdout_lines | default([]) }}
+    quiet: true
+  when: not ansible_check_mode
+...
