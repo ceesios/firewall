@@ -57,7 +57,8 @@ The rules become rich rules in the zone `drop`, which is made the default zone; 
 IPv6
 ----
 - `firewall_enable_ipv6` (default `false`): enable IPv6 and load `rulesv6`. When false,
-  IPv6 is disabled with sysctl.
+  IPv6 is disabled with sysctl. On RedHat also `ipv6.method` in the NetworkManager profile of
+  the `eth*`/`en*` interfaces, because NetworkManager would enable it again at boot.
 - `firewall_ipv6_keep_lo` (default `false`): with IPv6 disabled, keep it on `lo`, so `::1`
   works (needed by e.g. FreeIPA).
 

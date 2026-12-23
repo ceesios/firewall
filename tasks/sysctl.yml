@@ -67,6 +67,43 @@
   tags:
     - ipv6
 
+# NetworkManager sets disable_ipv6 itself when it starts a connection, from ipv6.method in
+# the profile, so on RedHat the sysctl does not survive a reboot. Only the profile is
+# changed here: the sysctl above already takes care of the running system.
+- name: NetworkManager | get connections (RedHat)
+  ansible.builtin.command: nmcli -g UUID,DEVICE connection show --active
+  become: true
+  register: _nm_connections
+  changed_when: false
+  check_mode: false
+  when: ansible_facts['os_family'] == "RedHat"
+  tags:
+    - ipv6
+
+- name: NetworkManager | get ipv6.method (RedHat)
+  ansible.builtin.command: "nmcli -g ipv6.method connection show {{ item | split(':') | first }}"
+  become: true
+  loop: "{{ _nm_connections.stdout_lines | default([]) | select('search', ':(eth|en)') }}"
+  register: _nm_ipv6_method
+  changed_when: false
+  check_mode: false
+  tags:
+    - ipv6
+
+- name: NetworkManager | set ipv6.method (RedHat)
+  ansible.builtin.command: >-
+    nmcli connection modify {{ item.item | split(':') | first }}
+    ipv6.method {{ 'auto' if firewall_enable_ipv6 else 'disabled' }}
+  become: true
+  loop: "{{ _nm_ipv6_method.results }}"
+  loop_control:
+    label: "{{ item.item | split(':') | last }}: {{ item.stdout }}"
+  # When IPv6 is enabled, another method than disabled (auto, manual, ...) is left alone
+  when: (item.stdout == 'disabled') == (firewall_enable_ipv6 | bool)
+  changed_when: true
+  tags:
+    - ipv6
+
 - name: enable ip forwarding
   become: true
   sysctl:
