@@ -57,7 +57,14 @@ The rules become rich rules in the zone `drop`, which is made the default zone; 
 IPv6
 ----
 - `firewall_enable_ipv6` (default `false`): enable IPv6 and load `rulesv6`. When false,
-  IPv6 is disabled with sysctl.
+  IPv6 is disabled with sysctl. On RedHat also `ipv6.method` in the NetworkManager profile of
+  the `eth*`/`en*` interfaces, because NetworkManager would enable it again at boot.
+  On Ubuntu a drop-in for systemd-networkd does the same for the `eth*`/`ens*` interfaces:
+  `/etc/systemd/network/10-netplan-<interface>.network.d/99-firewall.conf`. It needs netplan
+  with the interface name as id, and does not help when netplan has a static IPv6 address.
+- The sysctl values, except `ip_forward=0`, are in `/etc/sysctl.d/99-z-firewall.conf`. Up to
+  1.4.0 that was `/etc/sysctl.conf`, which Ubuntu 26.04 no longer reads at boot. Old lines
+  are left in there.
 - `firewall_ipv6_keep_lo` (default `false`): with IPv6 disabled, keep it on `lo`, so `::1`
   works (needed by e.g. FreeIPA).
 

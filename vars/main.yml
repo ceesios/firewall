@@ -1,4 +1,9 @@
 ---
+# Ubuntu 26.04 no longer reads /etc/sysctl.conf at boot, every release reads sysctl.d. The
+# name sorts after 99-sysctl.conf, the link to /etc/sysctl.conf on other releases, so the
+# lines that older versions of this role left in there do not win.
+_firewall_sysctl_file: /etc/sysctl.d/99-z-firewall.conf
+
 # RedHat (firewalld) only
 _firewalld_ipsets: "{{ ipset_rules_merged | default([]) | selectattr('state', 'equalto', 'present') | list }}"
 

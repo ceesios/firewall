@@ -24,14 +24,17 @@
   tags:
     - ipv6
 
+# sysctl_set instead of reload: only a value that differs is changed on the running system.
+# A reload would write all of them again, and all.disable_ipv6 also changes lo.
 - name: disable IPv6
   become: true
   sysctl:
     name=net.ipv6.conf.{{ item }}.disable_ipv6
     value=1
     state=present
-    sysctl_file=/etc/sysctl.conf
-    reload=yes
+    sysctl_file={{ _firewall_sysctl_file }}
+    sysctl_set=yes
+    reload=no
   with_items: "{{ interfaces }}"
   when:
     - not firewall_enable_ipv6 and not (item is match(":[0-9]+"))
@@ -45,8 +48,9 @@
     name: net.ipv6.conf.lo.disable_ipv6
     value: "0"
     state: present
-    sysctl_file: /etc/sysctl.conf
-    reload: true
+    sysctl_file: "{{ _firewall_sysctl_file }}"
+    sysctl_set: true
+    reload: false
   become: true
   when:
     - not firewall_enable_ipv6
@@ -60,10 +64,100 @@
     name=net.ipv6.conf.{{ item }}.disable_ipv6
     value=0
     state=present
-    sysctl_file=/etc/sysctl.conf
-    reload=yes
+    sysctl_file={{ _firewall_sysctl_file }}
+    sysctl_set=yes
+    reload=no
   with_items: "{{ interfaces }}"
   when: firewall_enable_ipv6
+  tags:
+    - ipv6
+
+# NetworkManager sets disable_ipv6 itself when it starts a connection, from ipv6.method in
+# the profile, so on RedHat the sysctl does not survive a reboot. Only the profile is
+# changed here: the sysctl above already takes care of the running system.
+- name: NetworkManager | get connections (RedHat)
+  ansible.builtin.command: nmcli -g UUID,DEVICE connection show --active
+  become: true
+  register: _nm_connections
+  changed_when: false
+  check_mode: false
+  when: ansible_facts['os_family'] == "RedHat"
+  tags:
+    - ipv6
+
+- name: NetworkManager | get ipv6.method (RedHat)
+  ansible.builtin.command: "nmcli -g ipv6.method connection show {{ item | split(':') | first }}"
+  become: true
+  loop: "{{ _nm_connections.stdout_lines | default([]) | select('search', ':(eth|en)') }}"
+  register: _nm_ipv6_method
+  changed_when: false
+  check_mode: false
+  tags:
+    - ipv6
+
+- name: NetworkManager | set ipv6.method (RedHat)
+  ansible.builtin.command: >-
+    nmcli connection modify {{ item.item | split(':') | first }}
+    ipv6.method {{ 'auto' if firewall_enable_ipv6 else 'disabled' }}
+  become: true
+  loop: "{{ _nm_ipv6_method.results }}"
+  loop_control:
+    label: "{{ item.item | split(':') | last }}: {{ item.stdout }}"
+  # When IPv6 is enabled, another method than disabled (auto, manual, ...) is left alone
+  when: (item.stdout == 'disabled') == (firewall_enable_ipv6 | bool)
+  changed_when: true
+  tags:
+    - ipv6
+
+# systemd-networkd sets disable_ipv6 back to 0 on interfaces with IPv6 link-local addressing,
+# the default of netplan, so on Ubuntu the sysctl does not survive a reboot either. networkd is
+# not reloaded: the sysctl above already takes care of the running system.
+- name: Networkd | create drop-in directories (Debian)
+  ansible.builtin.file:
+    path: "/etc/systemd/network/10-netplan-{{ item }}.network.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+  loop: "{{ interfaces | difference(['all', 'default', 'lo']) }}"
+  register: _networkd_directories
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - not firewall_enable_ipv6 | bool
+  tags:
+    - ipv6
+
+- name: Networkd | keep IPv6 disabled after a reboot (Debian)
+  ansible.builtin.copy:
+    dest: "/etc/systemd/network/10-netplan-{{ item }}.network.d/99-firewall.conf"
+    content: |
+      # Managed by Ansible, role ceesios.firewall (firewall_enable_ipv6 is false)
+      [Network]
+      LinkLocalAddressing=no
+      IPv6AcceptRA=no
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  loop: "{{ interfaces | difference(['all', 'default', 'lo']) }}"
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - not firewall_enable_ipv6 | bool
+    # copy fails in check mode when the directory still has to be created
+    - not (ansible_check_mode and _networkd_directories is changed)
+  tags:
+    - ipv6
+
+- name: Networkd | allow IPv6 after a reboot (Debian)
+  ansible.builtin.file:
+    path: "/etc/systemd/network/10-netplan-{{ item }}.network.d/99-firewall.conf"
+    state: absent
+  become: true
+  loop: "{{ interfaces | difference(['all', 'default', 'lo']) }}"
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - firewall_enable_ipv6 | bool
   tags:
     - ipv6
 
@@ -73,10 +167,13 @@
     name=net.ipv4.ip_forward
     value=1
     state=present
-    sysctl_file=/etc/sysctl.conf
-    reload=yes
+    sysctl_file={{ _firewall_sysctl_file }}
+    sysctl_set=yes
+    reload=no
   when: (firewall_nat is defined and firewall_nat.snat_enabled) or (fw_config.dockerhost is defined and fw_config.dockerhost)
 
+# 0 is the kernel default, so it does not need a place in _firewall_sysctl_file. There it
+# would also overrule others at boot, like keepalived with ip_forward=1 in /etc/sysctl.conf.
 - name: disable ip forwarding
   become: true
   sysctl:
@@ -84,8 +181,20 @@
     value=0
     state=present
     sysctl_file=/etc/sysctl.conf
-    reload=yes
+    sysctl_set=yes
+    reload=no
   when:
    - firewall_nat is not defined or (firewall_nat is defined and not firewall_nat.snat_enabled)
    - fw_config.dockerhost is not defined or (fw_config.dockerhost is defined and not fw_config.dockerhost)
+
+- name: Remove persistent ip forwarding
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    state: absent
+    sysctl_file: "{{ _firewall_sysctl_file }}"
+    reload: false
+  become: true
+  when:
+    - firewall_nat is not defined or (firewall_nat is defined and not firewall_nat.snat_enabled)
+    - fw_config.dockerhost is not defined or (fw_config.dockerhost is defined and not fw_config.dockerhost)
 ...
