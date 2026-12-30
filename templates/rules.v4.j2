@@ -76,6 +76,7 @@ COMMIT
 {% if rule.src_ip is defined %} -s {{ rule.src_ip }}{% if not '/' in rule.src_ip %}/32{% endif %}{% endif %}
 {% if rule.dst_ip is defined %} -d {{ rule.dst_ip }}{% if not '/' in rule.dst_ip %}/32{% endif %}{% endif %}
  -p {{ proto -}}
+{% if rule.icmp_type is defined %} -m icmp --icmp-type {{ rule.icmp_type }}{% endif %}
 {% if rule.src_set is defined %} -m set --match-set {{ rule.src_set }} src{% endif %}
 {% if rule.dst_set is defined %} -m set --match-set {{ rule.dst_set }} dst{% endif %}
 {% if rule.dst_port is defined -%}
