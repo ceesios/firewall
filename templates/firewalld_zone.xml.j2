@@ -21,7 +21,9 @@
 {%         elif dst_ip %}
     <destination address="{{ dst_ip | trim }}"/>
 {%         endif %}
-{%         if port %}
+{%         if rule.icmp_type is defined %}
+    <icmp-type name="{{ rule.icmp_type }}"/>
+{%         elif port %}
     <{{ 'port' if rule.dst_port is defined else 'source-port' }} port="{{ port | trim | replace(':', '-') }}" protocol="{{ proto }}"/>
 {%         elif proto != 'any' %}
     <protocol value="{{ proto }}"/>

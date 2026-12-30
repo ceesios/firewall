@@ -47,6 +47,7 @@ firewall:
     #   direction: in/out/forward(fw only for iptables)
     #   policy: allow/deny
     #   proto: tcp/udp/icmp/...
+    #   icmp_type: echo-request/fragmentation-needed/... (only with proto icmp or ipv6-icmp, not for ufw)
     #   delete: no/yes (only for ufw)
     #   nic: any/eth0/ens192
 

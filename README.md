@@ -54,6 +54,25 @@ The rules become rich rules in the zone `drop`, which is made the default zone; 
 - Other zones, policies and direct rules are not managed. firewalld itself also allows IPv6
   neighbour discovery.
 
+ICMP
+----
+A rule with `proto: icmp` allows every ICMP type. Limit it with `icmp_type`, one type per rule:
+
+```
+- comment: "Allow ping"
+  proto: icmp
+  icmp_type: echo-request
+```
+
+- Allowing only ping is enough for most hosts: ICMP errors about their own connections (like
+  "fragmentation needed", for path MTU discovery) are accepted as related traffic.
+- That does not work for traffic with `policy: NOTRACK` in `raw_rules`. Such a host also needs
+  a rule with `icmp_type: fragmentation-needed`.
+- It also stops forged ICMP errors that belong to no connection, like the ones for
+  CVE-2026-157840 (ConfusedTCP). Hosts that allow `fragmentation-needed` still accept those.
+- Do not limit `ipv6-icmp` to ping: IPv6 needs neighbour discovery and "packet too big".
+- Use a name that both iptables and firewalld know. It is not supported with `firewall_ufw`.
+
 IPv6
 ----
 - `firewall_enable_ipv6` (default `false`): enable IPv6 and load `rulesv6`. When false,
@@ -135,8 +154,9 @@ firewall:
     - comment: "Allow ICMP"
       proto: ipv6-icmp
   rules:
-    - comment: "Allow ICMP"
+    - comment: "Allow ping"
       proto: icmp
+      icmp_type: echo-request
     - comment: "Allow ssh"
       src_ip: "1.2.3.4/32"
       dst_port: 22
